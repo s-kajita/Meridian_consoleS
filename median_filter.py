@@ -2,12 +2,16 @@ import pandas as pd
 import matplotlib.pyplot as plt
 import numpy as np
 import os
+import sys
+import glob
 from collections import deque     # リングバッファ
 
 #file_name = "udp2ms_window8ms.csv"
-file_name = "log.csv"
+# 引数があればそのファイル、なければ最新のログを使う
+file_name = sys.argv[1] if len(sys.argv) > 1 else max(glob.glob("logs/log*.csv"))
+print(file_name)
 
-df = pd.read_csv("logs/"+file_name)
+df = pd.read_csv(file_name)
 Trecv = df['Trecv']
 Trecv_failed = (Trecv == 0.0)
 Failed_percent = (sum(Trecv_failed)/len(Trecv))*100

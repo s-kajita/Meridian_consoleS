@@ -2092,7 +2092,8 @@ def set_servo_home():
 
 def save_log_file():
     mrd.data_logging = False       # ロギング停止
-    logfile_name = 'logs/log.csv'
+    os.makedirs('logs', exist_ok=True)   # logsディレクトリがなければ作成
+    logfile_name = time.strftime('logs/log_%Y%m%d_%H%M%S.csv')   # 日時でユニークなファイル名
     print(f"Save {logfile_name}")
     f=open(logfile_name, 'w', newline='')
     writer=csv.writer(f)

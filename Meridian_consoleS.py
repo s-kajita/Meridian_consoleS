@@ -2038,7 +2038,7 @@ def meridian_loop(exp_name, ckpt):
                             deployer.dof_prev_pos.copy_(deployer.dof_pos)
 
                         # 速度計算（in-place）
-                        deployer.dof_vel.copy_((deployer.dof_pos - deployer.dof_prev_pos) / deployer.dt)
+                        deployer.dof_vel.copy_((deployer.dof_pos - deployer.dof_prev_pos) / deployer.loop_dt)
                         deployer.base_ang_vel.copy_(torch.tensor(mrd.gyro, dtype=torch.float32, device="cuda")).unsqueeze(0)
                         deployer.q_xyzw.copy_(torch.tensor(mrd.Quaternion, dtype=torch.float32, device="cuda")).unsqueeze(0)
                         deployer.projected_gravity = transform_by_quat(deployer.global_gravity, inv_quat(deployer.q_xyzw))
@@ -2407,7 +2407,8 @@ def set_servo_home():
 
 def save_log_file():
     mrd.data_logging = False       # ロギング停止
-    logfile_name = 'logs/log.csv'
+    os.makedirs('logs', exist_ok=True)   # logsディレクトリがなければ作成
+    logfile_name = time.strftime('logs/log_%Y%m%d_%H%M%S.csv')   # 日時でユニークなファイル名
     print(f"Save {logfile_name}")
     f=open(logfile_name, 'w', newline='')
     writer=csv.writer(f)
