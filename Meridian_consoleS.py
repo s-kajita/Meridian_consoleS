@@ -222,6 +222,9 @@ TAU_udp    = 0.001    # 目標受信タイミング [s]
 TAU_WINDOW = 0.008    # UDP受信ウィンドウのサイズ [s]
 TAU_BUF_SIZE = 51     # 受信タイミング平滑化用メディアンフィルタのバッファサイズ（奇数とすること）
 
+# 関節速度の推定
+TAU_dof_vel = 0.03    # 1次遅れフィルタの時定数 [s]（大きいほど滑らかだが遅れが増える）
+
 # ================================================================================================================
 # ---- 変数の宣言 -------------------------------------------------------------------------------------------------
 # ================================================================================================================
@@ -423,6 +426,36 @@ class MeridianConsole:
         self.lock = threading.Lock()
 
 #-------------------------------------------------------
+#  関節速度の推定
+#-------------------------------------------------------
+class FirstOrderVelocity:
+    """後退差分 + 1次遅れフィルタによる実時間用の速度推定
+
+    制御ループで1周期に1回 update() を呼ぶ:
+        vel_est = FirstOrderVelocity()
+        velocity = vel_est.update(position)   # position: スカラーまたは関節角の配列
+    """
+    def __init__(self, dt=TAU_cycle, tau=TAU_dof_vel):
+        self.dt = dt
+        self.alpha = dt/(tau + dt)   # 1次遅れ 1/(tau*s+1) の後退オイラー離散化
+        self.reset()
+
+    def reset(self):
+        self.prev = None
+        self.velocity = None
+
+    def update(self, position):
+        position = np.array(position, dtype=float)   # 呼び出し側で上書きされてもよいようにコピー
+        if self.prev is None:
+            self.velocity = np.zeros_like(position)   # 初回は速度0から開始
+        else:
+            diff = (position - self.prev)/self.dt
+            self.velocity = self.velocity + self.alpha*(diff - self.velocity)
+        self.prev = position
+        return self.velocity
+
+
+#-------------------------------------------------------
 #  sim2real 用クラス　by 片岡君
 #-------------------------------------------------------
 class RealRobotDeployer:
@@ -436,6 +469,7 @@ class RealRobotDeployer:
 
         self.num_actions = 12
         self.def_pos = np.array([0, 0, -0.2, 0.4, -0.2, 0, 0, 0, -0.2, 0.4, -0.2, 0], dtype=float) #ロボットの初期姿勢
+        #self.def_pos = np.array([0, 0, -0.5, 1.0, -0.5, 0, 0, 0, -0.5, 1.0, -0.5, 0], dtype=float) #ロボットの初期姿勢
         self.genesis2meridian = torch.tensor([0, 2, 3, 4, 5, 6, 7, 1, 8, 9, 10, 11, 12, 13], dtype=torch.long, device='cuda:0')
         #self.genesis2khr_dir = torch.tensor([1, 1, -1,1,-1,1,1,-1,  1,1,1,-1,-1,-1],dtype=torch.float32, device='cuda:0') #genesisで定義した関節順に回転方向が定義されている．胸、頭、左足、右足
 
@@ -504,7 +538,7 @@ class RealRobotDeployer:
         self.default_dof_pos = torch.tensor(self.def_pos, device='cuda', dtype=torch.float32).unsqueeze(0) #関節角度のデフォルト値
         self.start_pos = torch.tensor(self.def_pos, device='cuda', dtype=torch.float32).unsqueeze(0)
         self.goal_pos = torch.tensor(self.def_pos, device='cuda', dtype=torch.float32).unsqueeze(0)
-        self.dof_prev_pos = torch.tensor(self.def_pos, device='cuda', dtype=torch.float32).unsqueeze(0)
+        self.vel_est = FirstOrderVelocity(dt=self.loop_dt)   # 関節速度の推定（差分 + 1次遅れフィルタ）
         
 
 
@@ -1668,7 +1702,7 @@ def meridian_loop(exp_name, ckpt):
         _r_bin_data = np.zeros(180, dtype=np.int8)
         mrd.message1 = "Waiting for UDP data from "+UDP_SEND_IP+"..."
 
-        while True:
+        while mrd.running:    # Exitボタンで終了
             Tcycle = time.perf_counter()    #　サイクル開始時刻
             mrd.loop_count += 1  # このpythonを起動してからのフレーム数をカウントアップ
             Nrcv = 0     # 1サイクル中にUDP受信した回数
@@ -1797,7 +1831,7 @@ def meridian_loop(exp_name, ckpt):
 # [ 3 ] : ステップモードの場合はここでループ待機
 # ------------------------------------------------------------------------
             if mrd.flag_set_flow_or_step < 0:
-                while mrd.flag_stop_flow:
+                while mrd.flag_stop_flow and mrd.running:
                     if mrd.flag_allow_flow:
                         print("break")
                         break
@@ -2002,6 +2036,10 @@ def meridian_loop(exp_name, ckpt):
                         mrd.flag_set_policy = False
 
                     #-----------------------------------------------------------------------------------
+                    #停止中は速度推定をリセット（再開時に停止前の位置・速度を引き継がない）
+                    if deployer and not mrd.flag_go_action:
+                        deployer.vel_est.reset()
+
                     #policy推定用
                     if mrd.flag_go_action:
 
@@ -2034,11 +2072,9 @@ def meridian_loop(exp_name, ckpt):
                         
 
                         deployer.dof_pos.copy_(meridim_rad)
-                        if loop_counter == 0:
-                            deployer.dof_prev_pos.copy_(deployer.dof_pos)
-
-                        # 速度計算（in-place）
-                        deployer.dof_vel.copy_((deployer.dof_pos - deployer.dof_prev_pos) / deployer.loop_dt)
+                        # 速度計算（差分 + 1次遅れフィルタ） [rad/s]
+                        dof_vel = deployer.vel_est.update(np.deg2rad(meridim_deg))
+                        deployer.dof_vel.copy_(torch.tensor(dof_vel, device='cuda', dtype=torch.float32))
                         deployer.base_ang_vel.copy_(torch.tensor(mrd.gyro, dtype=torch.float32, device="cuda")).unsqueeze(0)
                         deployer.q_xyzw.copy_(torch.tensor(mrd.Quaternion, dtype=torch.float32, device="cuda")).unsqueeze(0)
                         deployer.projected_gravity = transform_by_quat(deployer.global_gravity, inv_quat(deployer.q_xyzw))
@@ -2093,7 +2129,6 @@ def meridian_loop(exp_name, ckpt):
                                 mrd.s_meridim_motion_keep_f[61 + i*2] = mrd.s_meridim_motion_f[61 + i*2]
 
 
-                        deployer.dof_prev_pos.copy_(deployer.dof_pos)
                         loop_counter += 1
 
                         #deployer.loop_time_list.append([loop_time, loop_time1, loop_time2, loop_time3, loop_time4, loop_time5])
@@ -2327,7 +2362,7 @@ def meridian_loop(exp_name, ckpt):
             while tau < TAU_cycle + tau_ctrl:
                 tau = time.perf_counter() - Tcycle
 
-        socket.close()
+    sock.close()
                 
 
 # ================================================================================================================
@@ -3070,7 +3105,7 @@ def main(exp_name, ckpt):
         dpg.show_viewport()
 
 # dpg描画内容のデータ更新 ================================================
-        while dpg.is_dearpygui_running():
+        while dpg.is_dearpygui_running() and mrd.running:
             signal.signal(signal.SIGINT, signal.SIG_DFL)
 
             # メッセージ欄の表示更新
@@ -3191,6 +3226,7 @@ def main(exp_name, ckpt):
 
             time.sleep(0.05)  # CPUの負荷を下げる  0.003
 
+        mrd.running = False    # ウィンドウの×ボタンで閉じた場合も通信スレッドを終了させる
         dpg.destroy_context()
 
 
@@ -3233,4 +3269,5 @@ if __name__ == '__main__':  # スレッド2つで送受信と画面描写を並�
     thread1 = threading.Thread(target=meridian_loop,args=(args.exp_name, args.ckpt))  # サブスレッドでフラグ監視・通信処理・計算処理
     thread1.start()
     main(args.exp_name, args.ckpt)  # メインスレッドでdearpygui描写
+    thread1.join()  # 通信スレッドの終了を待つ
 

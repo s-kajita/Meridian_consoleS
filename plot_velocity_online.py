@@ -11,6 +11,35 @@ DT = 0.01        # サンプリング周期 [s]
 SG_WINDOW = 11
 SG_ORDER = 2     # 多項式の次数（1:ノイズに強いが (SG_WINDOW-1)/2 サンプル遅れる, 2:遅れは小さいがノイズが増える）
 
+LPF_TAU = 0.03   # 1次遅れフィルタの時定数 [s]（大きいほど滑らかだが遅れが増える）
+
+
+class FirstOrderVelocity:
+    """後退差分 + 1次遅れフィルタによる実時間用の速度推定
+
+    制御ループで1周期に1回 update() を呼ぶ:
+        vel_est = FirstOrderVelocity()
+        velocity = vel_est.update(position)   # position: スカラーまたは関節角の配列
+    """
+    def __init__(self, dt=DT, tau=LPF_TAU):
+        self.dt = dt
+        self.alpha = dt/(tau + dt)   # 1次遅れ 1/(tau*s+1) の後退オイラー離散化
+        self.reset()
+
+    def reset(self):
+        self.prev = None
+        self.velocity = None
+
+    def update(self, position):
+        position = np.array(position, dtype=float)   # 呼び出し側で上書きされてもよいようにコピー
+        if self.prev is None:
+            self.velocity = np.zeros_like(position)   # 初回は速度0から開始
+        else:
+            diff = (position - self.prev)/self.dt
+            self.velocity = self.velocity + self.alpha*(diff - self.velocity)
+        self.prev = position
+        return self.velocity
+
 
 class OnlineVelocity:
     """過去と現在の位置だけを使う実時間用の速度推定（片側Savitzky-Golayフィルタ）
@@ -53,7 +82,7 @@ if __name__ == "__main__":
     position = df[q_label].to_numpy()
 
     # 実時間制御と同じように1サンプルずつ計算
-    vel_est = OnlineVelocity()
+    vel_est = FirstOrderVelocity()
     velocity_online = np.array([vel_est.update(p) for p in position])
     # 比較用　単純差分
     velocity = np.gradient(position, DT, axis=0)

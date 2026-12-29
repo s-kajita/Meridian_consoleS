@@ -1475,7 +1475,7 @@ def meridian_loop():
         _r_bin_data = np.zeros(180, dtype=np.int8)
         mrd.message1 = "Waiting for UDP data from "+UDP_SEND_IP+"..."
 
-        while True:
+        while mrd.running:    # Exitボタンで終了
             Tcycle = time.perf_counter()    #　サイクル開始時刻
             mrd.loop_count += 1  # このpythonを起動してからのフレーム数をカウントアップ
             Nrcv = 0     # 1サイクル中にUDP受信した回数
@@ -1604,7 +1604,7 @@ def meridian_loop():
 # [ 3 ] : ステップモードの場合はここでループ待機
 # ------------------------------------------------------------------------
             if mrd.flag_set_flow_or_step < 0:
-                while mrd.flag_stop_flow:
+                while mrd.flag_stop_flow and mrd.running:
                     if mrd.flag_allow_flow:
                         print("break")
                         break
@@ -2012,7 +2012,7 @@ def meridian_loop():
             while tau < TAU_cycle + tau_ctrl:
                 tau = time.perf_counter() - Tcycle
 
-        socket.close()
+    sock.close()
                 
 
 # ================================================================================================================
@@ -2665,7 +2665,7 @@ def main():
         dpg.show_viewport()
 
 # dpg描画内容のデータ更新 ================================================
-        while dpg.is_dearpygui_running():
+        while dpg.is_dearpygui_running() and mrd.running:
             signal.signal(signal.SIGINT, signal.SIG_DFL)
 
             # メッセージ欄の表示更新
@@ -2782,6 +2782,7 @@ def main():
 
             time.sleep(0.05)  # CPUの負荷を下げる  0.003
 
+        mrd.running = False    # ウィンドウの×ボタンで閉じた場合も通信スレッドを終了させる
         dpg.destroy_context()
 
 
@@ -2815,3 +2816,4 @@ if __name__ == '__main__':  # スレッド2つで送受信と画面描写を並�
     thread1 = threading.Thread(target=meridian_loop)  # サブスレッドでフラグ監視・通信処理・計算処理
     thread1.start()
     main()  # メインスレッドでdearpygui描写
+    thread1.join()  # 通信スレッドの終了を待つ
