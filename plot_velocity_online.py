@@ -1,4 +1,4 @@
-import pandas as pd
+from read_log import read_log
 import matplotlib.pyplot as plt
 import numpy as np
 import os
@@ -73,11 +73,11 @@ if __name__ == "__main__":
     file_name = sys.argv[1] if len(sys.argv) > 1 else max(glob.glob("logs/log*.csv"))
     print(file_name)
 
-    df = pd.read_csv(file_name)
+    df = read_log(file_name)
 
-    q_label = ['q8','q9','q10']
+    q_label = ['l_hip_pitch','l_knee_pitch','l_ankle_pitch']
 
-    #q_label = ['q1']
+    #q_label = ['c_head_yaw']
 
     position = df[q_label].to_numpy()
 
@@ -96,7 +96,7 @@ if __name__ == "__main__":
         ax_pos.plot(df['Tcycle'],position[:,i],color=f"C{i}",label=q)
         ax_pos.set_ylabel(f"{q} [deg]")
         ax_pos.legend(loc='upper right')
-        ax_pos.set_title(f"data:{file_name} /{os.path.basename(__file__)}")
+        ax_pos.set_title(f"{file_name} /{os.path.basename(__file__)}")
         # 下段: 速度
         ax_vel.plot(df['Tcycle'],velocity[:,i],color=f"C{i}",alpha=0.25,linewidth=0.8,label='difference')
         ax_vel.plot(df['Tcycle'],velocity_offline[:,i],color='0.6',label='offline')

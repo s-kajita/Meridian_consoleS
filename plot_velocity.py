@@ -1,4 +1,4 @@
-import pandas as pd
+from read_log import read_log
 import matplotlib.pyplot as plt
 import numpy as np
 import os
@@ -9,15 +9,15 @@ from scipy.signal import savgol_filter
 file_name = sys.argv[1] if len(sys.argv) > 1 else max(glob.glob("logs/log*.csv"))
 print(file_name)
 
-df = pd.read_csv(file_name)
+df = read_log(file_name)
 
 DT = 0.01   # サンプリング周期 [s]
 SG_WINDOW = 11   # Savitzky-Golayフィルタの窓長 [サンプル]（奇数、大きいほど滑らか）
 SG_ORDER = 2     # 多項式の次数（SG_WINDOW未満）
 
-q_label = ['q8','q9','q10']
+q_label = ['l_hip_pitch','l_knee_pitch','l_ankle_pitch']
 
-#q_label = ['q1']
+#q_label = ['c_head_yaw']
 
 # 位置の中心差分で速度を計算（両端は片側差分）
 position = df[q_label].to_numpy()

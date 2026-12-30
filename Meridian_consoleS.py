@@ -149,6 +149,13 @@ Tprof_log = deque([], maxlen=MAX_LOG_SIZE)
 tau_avg_log = deque([], maxlen=MAX_LOG_SIZE) 
 
 KHR3HV_JOINT_INDEX = [21,23,25,27,29,31,33,35,37,39,41,  51,53,55,57,59,61,63,65,67,69,71]
+# KHR3HV_JOINT_INDEXの順に対応する関節名 (assets/khr3hv/urdf/khr3hv_d.urdf)
+KHR3HV_JOINT_NAMES = [
+    'c_head_yaw',  'l_shoulder_pitch', 'l_shoulder_roll', 'l_elbow_yaw', 'l_elbow_pitch',
+    'l_hip_yaw', 'l_hip_roll', 'l_hip_pitch', 'l_knee_pitch', 'l_ankle_pitch', 'l_ankle_roll',
+    'c_chest_yaw', 'r_shoulder_pitch', 'r_shoulder_roll', 'r_elbow_yaw', 'r_elbow_pitch',
+    'r_hip_yaw', 'r_hip_roll', 'r_hip_pitch', 'r_knee_pitch', 'r_ankle_pitch', 'r_ankle_roll',
+]
 
 # ROS搭載マシンの場合はrospyをインポートする
 try:
@@ -468,8 +475,10 @@ class RealRobotDeployer:
 
 
         self.num_actions = 12
-        self.def_pos = np.array([0, 0, -0.2, 0.4, -0.2, 0, 0, 0, -0.2, 0.4, -0.2, 0], dtype=float) #ロボットの初期姿勢
-        #self.def_pos = np.array([0, 0, -0.5, 1.0, -0.5, 0, 0, 0, -0.5, 1.0, -0.5, 0], dtype=float) #ロボットの初期姿勢
+        # ロボットの初期姿勢: 学習時の設定(cfgs.pkl)から取得 [rad]
+        self.def_pos = np.array(
+            [env_cfg["default_joint_angles"][name] for name in env_cfg["joint_names"]], dtype=float)
+        print("default_dof_pos [rad]:", self.def_pos)
         self.genesis2meridian = torch.tensor([0, 2, 3, 4, 5, 6, 7, 1, 8, 9, 10, 11, 12, 13], dtype=torch.long, device='cuda:0')
         #self.genesis2khr_dir = torch.tensor([1, 1, -1,1,-1,1,1,-1,  1,1,1,-1,-1,-1],dtype=torch.float32, device='cuda:0') #genesisで定義した関節順に回転方向が定義されている．胸、頭、左足、右足
 
@@ -495,7 +504,7 @@ class RealRobotDeployer:
         self.simulate_action_latency = False
         self.num_envs = 1
         self.clip_actions = 2
-        self.action_scale = 0.25
+        self.action_scale = env_cfg["action_scale"]   # 学習時の設定(cfgs.pkl)から取得
 
         self.dt = 0.02
         self.loop_dt = 0.01
@@ -2447,7 +2456,7 @@ def save_log_file():
     print(f"Save {logfile_name}")
     f=open(logfile_name, 'w', newline='')
     writer=csv.writer(f)
-    labels = ['Tcycle','board_frame','pc_frame']+['qd'+str(i) for i in range(1,23)]+['q'+str(i) for i in range(1,23)]
+    labels = ['Tcycle','board_frame','pc_frame']+[name+'_d' for name in KHR3HV_JOINT_NAMES]+KHR3HV_JOINT_NAMES
     labels += ['tau_udp']+['esp32_time'+str(i) for i in [0,1,2,3]]+['tau_avg']
     labels += ['acc_x','acc_y','acc_z','gyro_x','gyro_y','gyro_z','roll','pitch','yaw']
     writer.writerow(labels)
