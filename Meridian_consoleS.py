@@ -2003,12 +2003,12 @@ def meridian_loop(exp_name, ckpt):
 
                                     
                         for i in range(11):
-                            mrd.s_meridim_motion_f[21+i*2] = int(mrd.pos_now[i])
-                            mrd.s_meridim_motion_f[51+i*2] = int(mrd.pos_now[11+i])
+                            mrd.s_meridim_motion_f[21+i*2] = float(mrd.pos_now[i])
+                            mrd.s_meridim_motion_f[51+i*2] = float(mrd.pos_now[11+i])
                             
                         for i in range(11):
-                                mrd.s_meridim_motion_keep_f[21+i * 2] = mrd.s_meridim_motion_f[21+i*2]
-                                mrd.s_meridim_motion_keep_f[51+i * 2] = mrd.s_meridim_motion_f[51+i*2]
+                            mrd.s_meridim_motion_keep_f[21+i * 2] = mrd.s_meridim_motion_f[21+i*2]
+                            mrd.s_meridim_motion_keep_f[51+i * 2] = mrd.s_meridim_motion_f[51+i*2]
                             
                         if mrd.counter == len(mrd.csv_motion)-1:
                             mrd.flag_play_csv = False

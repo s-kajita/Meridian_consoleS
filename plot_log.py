@@ -10,10 +10,9 @@ print(file_name)
 
 df = read_log(file_name)
 
+#q_label = ['c_head_yaw']
 q_label = ['l_hip_pitch','l_knee_pitch','l_ankle_pitch']
 qd_label = [q+'_d' for q in q_label]
-
-#q_label = ['c_head_yaw']
 
 plt.figure()
 plt.plot(df['Tcycle'],df[q_label])
